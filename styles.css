@@ -109,7 +109,6 @@ a { color: inherit; text-decoration: none; }
 .button-small { min-height: 34px; padding: 0 11px; border-radius: 10px; font-size: 10px; gap: 6px; }
 .button-small .icon { width: 14px; height: 14px; }
 .button-danger-quiet { color: var(--danger); border-color: rgba(229,141,134,.25); background: transparent; }
-.button-note { padding: 3px 6px; border-radius: 6px; background: rgba(0,0,0,.08); font-size: 9px; }
 .login-button { width: 100%; min-height: 51px; justify-content: space-between; padding: 0 18px; }
 .google-login-button { justify-content: flex-start; gap: 12px; }
 .google-login-button > span:nth-child(2) { flex: 1; text-align: left; }
