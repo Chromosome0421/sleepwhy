@@ -1,6 +1,6 @@
 # 熬啥｜睡眠紀錄與熬夜分析
 
-依《熬啥：需求檢核與最終系統規格書》實作的原生 HTML、CSS、JavaScript 響應式前端。Google 登入使用 Firebase Authentication；睡眠資料與設定仍保存在使用者目前的瀏覽器，尚未同步至 Firestore。
+依《熬啥：需求檢核與最終系統規格書》實作的原生 HTML、CSS、JavaScript 響應式前端。Google 登入使用 Firebase Authentication；睡眠紀錄、方案、標籤與設定會同步至 Cloud Firestore。
 
 ## 本機執行
 
@@ -10,7 +10,7 @@
 npm run serve
 ```
 
-開啟 `http://127.0.0.1:4173`，使用 Google 帳號登入。各帳號的本機資料依 Firebase UID 分開保存在 `localStorage`；設定頁可重設目前帳號的本機資料。
+開啟 `http://127.0.0.1:4173`，使用 Google 帳號登入。首次登入會把該 UID 先前保存在此瀏覽器的資料匯入 Firestore；登入後的變更會同步到同一帳號的其他裝置。設定頁可重設該帳號的雲端與本機資料。
 
 ## Firebase Authentication
 
@@ -18,7 +18,9 @@ npm run serve
 - `src/services/firebase-auth.js` 使用 Firebase Web SDK CDN 初始化 Google OAuth 彈出式登入。
 - `firebase.json` 設定 Google 登入提供者，以及 GitHub Pages 與 localhost 的授權網域；`firebase deploy --only auth --project sleepwhy` 可重新套用。
 - 若換網站網域，請將該網域加入 `firebase.json` 的 `authorizedRedirectUris`，並重新部署 Auth 設定。
-- 登入只驗證帳號，不代表資料已上雲；Firestore 儲存尚未實作。
+- `src/services/firestore.js` 以 Firebase Web SDK 存取 Firestore 預設資料庫；每個 UID 使用獨立的 `users/{uid}` 文件。
+- `firestore.rules` 僅允許已登入使用者讀寫自己的文件，並限制文件欄位、資料版本與大小。
+- `firebase deploy --only firestore:rules,firestore:indexes --project sleepwhy` 可部署規則與索引設定。
 
 ## 測試
 
@@ -31,7 +33,8 @@ npm test
 ## 程式分層
 
 - `src/domain/sleep.js`：日期、晚睡、統計及實驗計算。
-- `src/data/mock-repository.js`：本機持久化；未來可替換為 Firebase repository。
+- `src/data/mock-repository.js`：應用資料邏輯與本機快取。
+- `src/data/firebase-repository.js`、`src/services/firestore.js`：Firestore 載入、儲存及即時同步。
 - `src/services/analytics.js`、`src/services/advice.js`：統計與模擬建議服務。
 - `src/ui/`：頁面、元件與互動流程。
 - `styles.css`：深色預設主題及響應式版面。

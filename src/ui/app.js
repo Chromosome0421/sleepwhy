@@ -1,11 +1,12 @@
 import { dateKeyInTimeZone, dateTimeInTimeZone, durationMinutes, formatClock, formatDate, formatDuration, isLate, lateMinutes, localInputValue, sleepDateForBedtime, sleepRange, weekStats, experimentMetrics } from "../domain/sleep.js";
-import { createMockRepository } from "../data/mock-repository.js";
+import { createFirebaseRepository } from "../data/firebase-repository.js";
 import { firebaseAuthErrorMessage, observeGoogleAuth, signInWithGoogle, signOutGoogle } from "../services/firebase-auth.js";
+import { firestoreErrorMessage } from "../services/firestore.js";
 import { generateMockAdvice, getRuleSuggestionForTag } from "../services/advice.js";
 import { renderLoginPage, renderPage, renderShell } from "./pages.js";
 import { escapeHtml, icon } from "./components.js";
 
-const repository = createMockRepository();
+const repository = createFirebaseRepository();
 const appRoot = document.querySelector("#app");
 const modalRoot = document.querySelector("#modal-root");
 const toastRoot = document.querySelector("#toast-root");
@@ -64,6 +65,16 @@ function showToast(message, kind = "success") {
   toastRoot.innerHTML = `<div class="toast toast-${kind}">${icon(kind === "error" ? "close" : "check")}<span>${escapeHtml(message)}</span></div>`;
   toastTimer = setTimeout(() => { toastRoot.innerHTML = ""; }, 3200);
 }
+
+repository.subscribe((nextState, error) => {
+  if (error) {
+    showToast(firestoreErrorMessage(error), "error");
+    return;
+  }
+  if (!nextState) return;
+  state = nextState;
+  render();
+});
 
 function openWakeDialog(log) {
   const now = new Date();
@@ -213,7 +224,7 @@ document.addEventListener("click", async (event) => {
         break;
       }
       case "delete-log":
-        openModal({ title: "刪除這筆紀錄？", submitLabel: "確認刪除", tone: "dialog-danger", body: `<p class="modal-intro">${escapeHtml(actionButton.dataset.date)} 的睡眠紀錄將從這個瀏覽器移除。這個動作無法復原。</p>`, onSubmit: async () => { await repository.deleteSleepLog(actionButton.dataset.date); closeModal(); await refresh(); showToast("睡眠紀錄已刪除。"); } });
+        openModal({ title: "刪除這筆紀錄？", submitLabel: "確認刪除", tone: "dialog-danger", body: `<p class="modal-intro">${escapeHtml(actionButton.dataset.date)} 的睡眠紀錄將從帳號雲端資料中移除，所有已登入裝置都會同步。這個動作無法復原。</p>`, onSubmit: async () => { await repository.deleteSleepLog(actionButton.dataset.date); closeModal(); await refresh(); showToast("睡眠紀錄已刪除。"); } });
         break;
       case "stats-range":
         ui.statsDays = Number(actionButton.dataset.days);
@@ -306,7 +317,7 @@ document.addEventListener("click", async (event) => {
         break;
       }
       case "reset-account-data":
-        openModal({ title: "重設本機資料？", submitLabel: "清除並重設", tone: "dialog-danger", body: `<p class="modal-intro">目前瀏覽器中的睡眠紀錄、方案與設定都會清除。Google 帳號仍保持登入。</p>`, onSubmit: async () => { state = await repository.resetAccountData(); closeModal(); route = "home"; window.location.hash = "#home"; render(); showToast("本機資料已重設。"); } });
+        openModal({ title: "重設帳號資料？", submitLabel: "清除並重設", tone: "dialog-danger", body: `<p class="modal-intro">此帳號的睡眠紀錄、方案與設定會從 Firestore 和目前瀏覽器中清除，所有已登入裝置都會同步。Google 帳號仍保持登入。</p>`, onSubmit: async () => { state = await repository.resetAccountData(); closeModal(); route = "home"; window.location.hash = "#home"; render(); showToast("帳號資料已重設。"); } });
         break;
       case "close-modal":
         closeModal();

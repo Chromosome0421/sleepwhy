@@ -14,6 +14,10 @@ const DEFAULT_PROFILE = {
 export function createMockRepository(storage = getBrowserStorage(), options = {}) {
   let memoryValue = null;
   let activeStorageKey = STORAGE_KEY;
+  let activeUid = null;
+  let cloudUnsubscribe = null;
+  let signInPromise = null;
+  const listeners = new Set();
   const safeStorage = storage ?? {
     getItem: () => memoryValue,
     setItem: (_key, value) => { memoryValue = value; },
@@ -29,8 +33,9 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       return createInitialState(options.now ?? new Date());
     }
   };
-  const write = (state) => {
+  const write = async (state, syncCloud = true) => {
     safeStorage.setItem(activeStorageKey, JSON.stringify(state));
+    if (syncCloud && activeUid && options.saveAccount) await options.saveAccount(activeUid, state);
     return state;
   };
   const wait = () => new Promise((resolve) => setTimeout(resolve, delay));
@@ -40,40 +45,76 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       await wait();
       let state = read();
       if (!state.logs || !state.tags) state = createInitialState(options.now ?? new Date());
-      write(state);
+      await write(state, false);
       return structuredClone(state);
     },
     async signInGoogle(user) {
       await wait();
+      if (activeUid === user.uid && signInPromise) return structuredClone(await signInPromise);
+      cloudUnsubscribe?.();
+      cloudUnsubscribe = null;
+      activeUid = user.uid;
       activeStorageKey = `${STORAGE_KEY}:google:${user.uid}`;
-      let state;
+      signInPromise = (async () => {
+        let localState;
+        try {
+          const raw = safeStorage.getItem(activeStorageKey);
+          localState = raw ? JSON.parse(raw) : createEmptyAccountState(options.now ?? new Date());
+        } catch {
+          localState = createEmptyAccountState(options.now ?? new Date());
+        }
+        if (!localState.logs || !localState.tags) localState = createEmptyAccountState(options.now ?? new Date());
+        const cloudState = options.loadAccount ? await options.loadAccount(user.uid) : null;
+        const migrationKey = `${STORAGE_KEY}:firestore-migrated:${user.uid}`;
+        const alreadyMigrated = safeStorage.getItem(migrationKey) === "1";
+        const state = cloudState
+          ? (alreadyMigrated ? cloudState : mergeAccountStates(cloudState, localState))
+          : localState;
+        state.profile.signedIn = true;
+        state.profile.authProvider = "google";
+        state.profile.firebaseUid = user.uid;
+        state.profile.email = user.email ?? "";
+        state.profile.photoURL = user.photoURL ?? "";
+        state.profile.displayName = user.displayName || user.email || "Google 使用者";
+        await write(state);
+        if (options.loadAccount) safeStorage.setItem(migrationKey, "1");
+        if (options.subscribeAccount) {
+          cloudUnsubscribe = options.subscribeAccount(user.uid, (latestState) => {
+            if (activeUid !== user.uid || !latestState) return;
+            safeStorage.setItem(activeStorageKey, JSON.stringify(latestState));
+            for (const listener of listeners) listener(structuredClone(latestState));
+          }, (error) => {
+            if (activeUid === user.uid) {
+              for (const listener of listeners) listener(null, error);
+            }
+          });
+        }
+        return state;
+      })();
       try {
-        const raw = safeStorage.getItem(activeStorageKey);
-        state = raw ? JSON.parse(raw) : createEmptyAccountState(options.now ?? new Date());
-      } catch {
-        state = createEmptyAccountState(options.now ?? new Date());
+        return structuredClone(await signInPromise);
+      } finally {
+        signInPromise = null;
       }
-      if (!state.logs || !state.tags) state = createEmptyAccountState(options.now ?? new Date());
-      state.profile.signedIn = true;
-      state.profile.authProvider = "google";
-      state.profile.firebaseUid = user.uid;
-      state.profile.email = user.email ?? "";
-      state.profile.photoURL = user.photoURL ?? "";
-      state.profile.displayName = user.displayName || user.email || "Google 使用者";
-      write(state);
-      return structuredClone(state);
     },
     async signOut() {
       await wait();
+      cloudUnsubscribe?.();
+      cloudUnsubscribe = null;
+      activeUid = null;
       const state = read();
       state.profile.signedIn = false;
       delete state.profile.authProvider;
       delete state.profile.firebaseUid;
       delete state.profile.email;
       delete state.profile.photoURL;
-      write(state);
+      await write(state, false);
       activeStorageKey = STORAGE_KEY;
       return structuredClone(state);
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
     async updateProfile(patch) {
       await wait();
@@ -82,7 +123,7 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       for (const key of allowed) {
         if (patch[key] !== undefined) state.profile[key] = patch[key];
       }
-      write(state);
+      await write(state);
       return structuredClone(state.profile);
     },
     async startSleep(bedAt = new Date().toISOString()) {
@@ -112,7 +153,7 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
         updatedAt: new Date().toISOString(),
       };
       state.logs.push(log);
-      write(state);
+      await write(state);
       return structuredClone(log);
     },
     async completeSleep({ sleepDate, wakeAt = new Date().toISOString(), mood, reasonTagIds = [] }) {
@@ -130,7 +171,7 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       log.reasonTagIds = selected;
       log.reasonNamesSnapshot = selected.map((id) => activeTags.find((tag) => tag.id === id)?.name).filter(Boolean);
       log.updatedAt = new Date().toISOString();
-      write(state);
+      await write(state);
       return structuredClone(log);
     },
     async saveSleepLog(input, previousDate = null) {
@@ -172,14 +213,14 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       state.logs = state.logs.filter((item) => item.sleepDate !== previousDate && item.sleepDate !== sleepDate);
       state.logs.push(log);
       state.logs.sort((a, b) => a.sleepDate.localeCompare(b.sleepDate));
-      write(state);
+      await write(state);
       return structuredClone(log);
     },
     async deleteSleepLog(sleepDate) {
       await wait();
       const state = read();
       state.logs = state.logs.filter((log) => log.sleepDate !== sleepDate);
-      write(state);
+      await write(state);
       return structuredClone(state);
     },
     async savePlan(plan) {
@@ -189,14 +230,14 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       const index = state.plans.findIndex((candidate) => candidate.id === item.id);
       if (index >= 0) state.plans[index] = item;
       else state.plans.unshift(item);
-      write(state);
+      await write(state);
       return structuredClone(item);
     },
     async deletePlan(id) {
       await wait();
       const state = read();
       state.plans = state.plans.filter((plan) => plan.id !== id);
-      write(state);
+      await write(state);
       return structuredClone(state);
     },
     async addTag(name) {
@@ -206,7 +247,7 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       const state = read();
       if (state.tags.some((tag) => tag.isActive && tag.name.toLowerCase() === trimmed.toLowerCase())) throw new Error("已有相同名稱的標籤。");
       state.tags.push({ id: makeId("tag"), name: trimmed, isDefault: false, isActive: true });
-      write(state);
+      await write(state);
       return structuredClone(state);
     },
     async updateTag(id, patch) {
@@ -221,7 +262,7 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
         tag.name = name;
       }
       if (patch.isActive !== undefined) tag.isActive = Boolean(patch.isActive);
-      write(state);
+      await write(state);
       return structuredClone(state);
     },
     async startExperiment({ planId, title, startDate, durationDays }) {
@@ -233,7 +274,7 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || addDays(startDate, 0) !== startDate || startDate > dateKeyInTimeZone(new Date(), state.profile.timezone)) throw new Error("實驗開始日必須是今天或之前的有效日期。");
       const experiment = { id: makeId("experiment"), planId, title, startDate, durationDays: days, status: "active", createdAt: new Date().toISOString() };
       state.experiments.unshift(experiment);
-      write(state);
+      await write(state);
       return structuredClone(experiment);
     },
     async finishExperiment(id, status, report = null) {
@@ -245,7 +286,7 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       experiment.status = status;
       experiment.report = report;
       experiment.finishedAt = new Date().toISOString();
-      write(state);
+      await write(state);
       return structuredClone(experiment);
     },
     async resetAccountData() {
@@ -255,7 +296,7 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       if (profile.authProvider === "google") {
         const state = createEmptyAccountState(options.now ?? new Date());
         state.profile = { ...state.profile, signedIn: true, authProvider: "google", firebaseUid: profile.firebaseUid, email: profile.email, photoURL: profile.photoURL, displayName: profile.displayName };
-        return structuredClone(write(state));
+        return structuredClone(await write(state));
       }
       return this.getState();
     },
@@ -325,4 +366,25 @@ function makeId(prefix) {
 
 function sameValues(left, right) {
   return left.length === right.length && [...left].sort().every((value, index) => value === [...right].sort()[index]);
+}
+
+function mergeAccountStates(cloudState, localState) {
+  const mergeRecords = (remoteItems = [], localItems = [], keyFor = (item) => item.id, timestampFor = (item) => item.updatedAt ?? item.finishedAt ?? item.createdAt ?? "") => {
+    const records = new Map(remoteItems.map((item) => [keyFor(item), item]));
+    for (const item of localItems) {
+      const key = keyFor(item);
+      const remoteItem = records.get(key);
+      if (!remoteItem || timestampFor(item) >= timestampFor(remoteItem)) records.set(key, item);
+    }
+    return [...records.values()];
+  };
+  return {
+    ...cloudState,
+    ...localState,
+    profile: { ...cloudState.profile, ...localState.profile },
+    logs: mergeRecords(cloudState.logs, localState.logs, (item) => item.sleepDate).sort((a, b) => a.sleepDate.localeCompare(b.sleepDate)),
+    tags: mergeRecords(cloudState.tags, localState.tags),
+    plans: mergeRecords(cloudState.plans, localState.plans),
+    experiments: mergeRecords(cloudState.experiments, localState.experiments),
+  };
 }
