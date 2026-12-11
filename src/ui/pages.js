@@ -135,7 +135,10 @@ function suggestionCard(item, savedPlans, tags) {
 
 function savedPlanCard(plan, tags) {
   const label = (plan.reasonTagIds ?? []).map((id) => tags.find((tag) => tag.id === id)?.name).filter(Boolean).join("、");
-  return `<article class="saved-plan-card"><div class="saved-plan-top"><span class="status-pill ${plan.source === "ai" ? "status-ai" : "status-ready"}">${plan.source === "ai" ? "模擬 AI" : plan.source === "custom" ? "自訂" : "對照建議"}</span><div class="record-actions"><button class="icon-button" data-action="edit-plan" data-id="${escapeHtml(plan.id)}" aria-label="編輯方案">${icon("edit")}</button><button class="icon-button danger-quiet" data-action="delete-plan" data-id="${escapeHtml(plan.id)}" aria-label="刪除方案">${icon("trash")}</button></div></div><h4>${escapeHtml(plan.title)}</h4><p>${escapeHtml(plan.content)}</p>${label ? `<span class="reason-chip">${escapeHtml(label)}</span>` : ""}<div class="saved-plan-actions"><button class="button button-outline button-small" data-action="start-plan-experiment" data-id="${escapeHtml(plan.id)}">以此方案開始實驗</button></div></article>`;
+  const sourceBadge = plan.source === "ai"
+    ? ""
+    : `<span class="status-pill status-ready">${plan.source === "custom" ? "自訂" : "對照建議"}</span>`;
+  return `<article class="saved-plan-card"><div class="saved-plan-top">${sourceBadge}<div class="record-actions"><button class="icon-button" data-action="edit-plan" data-id="${escapeHtml(plan.id)}" aria-label="編輯方案">${icon("edit")}</button><button class="icon-button danger-quiet" data-action="delete-plan" data-id="${escapeHtml(plan.id)}" aria-label="刪除方案">${icon("trash")}</button></div></div><h4>${escapeHtml(plan.title)}</h4><p>${escapeHtml(plan.content)}</p>${label ? `<span class="reason-chip">${escapeHtml(label)}</span>` : ""}<div class="saved-plan-actions"><button class="button button-outline button-small" data-action="start-plan-experiment" data-id="${escapeHtml(plan.id)}">以此方案開始實驗</button></div></article>`;
 }
 
 function renderActiveExperiment(experiment, plan, state) {
