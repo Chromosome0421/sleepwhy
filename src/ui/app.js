@@ -74,7 +74,7 @@ function openWakeDialog(log) {
   openModal({
     title: "起床回饋",
     submitLabel: "完成今天紀錄",
-    body: `<div class="wake-summary"><div class="wake-summary-icon">${icon("sunrise")}</div><div><span>上床時間</span><strong>${escapeHtml(formatClock(log.bedAt, state.profile.timezone))}</strong></div><div><span>晚睡狀態</span><strong class="${late ? "text-late" : "text-good"}">${late ? `晚了 ${Math.max(0, lateMinutes(log, state.profile.timezone) - Number(log.lateThresholdMinutesSnapshot))} 分鐘` : "接近目標"}</strong></div></div><fieldset class="choice-fieldset"><legend>現在的你，感覺如何？<small>選最接近今天早晨的狀態</small></legend><div class="mood-choices">${[["good", "好", "精神不錯", "☀"], ["normal", "普通", "還可以", "◐"], ["poor", "差", "有點累", "☁"]].map(([value, label, sub, glyph]) => `<label class="mood-option ${value === "good" ? "" : ""}"><input type="radio" name="mood" value="${value}" required /><span class="mood-option-card"><b>${glyph}</b><strong>${label}</strong><small>${sub}</small></span></label>`).join("")}</div></fieldset>${late ? `<fieldset class="choice-fieldset reason-fieldset"><legend>昨晚熬夜的原因 <small>可複選，也可以略過</small></legend><div class="tag-choices">${activeTags.map((tag) => `<label class="choice-chip"><input type="checkbox" name="reasonTagIds" value="${escapeHtml(tag.id)}" /><span>${escapeHtml(tag.name)}</span></label>`).join("")}</div></fieldset>` : `<p class="gentle-inline">${icon("check")} 謝謝你完成紀錄，持續記下來就能看見自己的節奏。</p>`}<div class="demo-time-note">${icon("clock")} 示範模式起床時間：${escapeHtml(formatClock(simulatedNow, state.profile.timezone))}（可在稍後的紀錄編輯中調整）</div><input type="hidden" name="sleepDate" value="${escapeHtml(log.sleepDate)}" /><input type="hidden" name="wakeAt" value="${escapeHtml(simulatedNow.toISOString())}" />`,
+    body: `<div class="wake-summary"><div class="wake-summary-icon">${icon("sunrise")}</div><div><span>上床時間</span><strong>${escapeHtml(formatClock(log.bedAt, state.profile.timezone))}</strong></div><div><span>晚睡狀態</span><strong class="${late ? "text-late" : "text-good"}">${late ? `晚了 ${Math.max(0, lateMinutes(log, state.profile.timezone) - Number(log.lateThresholdMinutesSnapshot))} 分鐘` : "接近目標"}</strong></div></div><fieldset class="choice-fieldset"><legend>現在的你，感覺如何？<small>選最接近今天早晨的狀態</small></legend><div class="mood-choices">${[["good", "好", "精神不錯", "☀"], ["normal", "普通", "還可以", "◐"], ["poor", "差", "有點累", "☁"]].map(([value, label, sub, glyph]) => `<label class="mood-option ${value === "good" ? "" : ""}"><input type="radio" name="mood" value="${value}" required /><span class="mood-option-card"><b>${glyph}</b><strong>${label}</strong><small>${sub}</small></span></label>`).join("")}</div></fieldset>${late ? `<fieldset class="choice-fieldset reason-fieldset"><legend>昨晚熬夜的原因 <small>可複選，也可以略過</small></legend><div class="tag-choices">${activeTags.map((tag) => `<label class="choice-chip"><input type="checkbox" name="reasonTagIds" value="${escapeHtml(tag.id)}" /><span>${escapeHtml(tag.name)}</span></label>`).join("")}</div></fieldset>` : `<p class="gentle-inline">${icon("check")} 謝謝你完成紀錄，持續記下來就能看見自己的節奏。</p>`}<div class="time-note">${icon("clock")} 預設起床時間：${escapeHtml(formatClock(simulatedNow, state.profile.timezone))}（可在稍後的紀錄編輯中調整）</div><input type="hidden" name="sleepDate" value="${escapeHtml(log.sleepDate)}" /><input type="hidden" name="wakeAt" value="${escapeHtml(simulatedNow.toISOString())}" />`,
     onSubmit: async (formData) => {
       await repository.completeSleep({ sleepDate: formData.get("sleepDate"), wakeAt: formData.get("wakeAt"), mood: formData.get("mood"), reasonTagIds: formData.getAll("reasonTagIds") });
       closeModal();
@@ -165,13 +165,6 @@ document.addEventListener("click", async (event) => {
   const { action } = actionButton.dataset;
   try {
     switch (action) {
-      case "demo-login":
-        state = await repository.signInDemo();
-        route = "home";
-        window.location.hash = "#home";
-        render();
-        showToast("已進入示範帳號。資料會保存在這個瀏覽器。");
-        break;
       case "google-login": {
         actionButton.disabled = true;
         const result = await signInWithGoogle();
@@ -183,17 +176,8 @@ document.addEventListener("click", async (event) => {
         break;
       }
       case "sign-out": {
-        const wasGoogleAccount = state.profile.authProvider === "google";
-        if (wasGoogleAccount) {
-          await signOutGoogle();
-          showToast("已登出 Google 帳號。");
-        } else {
-          state = await repository.signOut();
-          route = "login";
-          window.location.hash = "#login";
-          render();
-          showToast("已登出示範帳號。");
-        }
+        await signOutGoogle();
+        showToast("已登出 Google 帳號。");
         break;
       }
       case "account-menu":
@@ -229,7 +213,7 @@ document.addEventListener("click", async (event) => {
         break;
       }
       case "delete-log":
-        openModal({ title: "刪除這筆紀錄？", submitLabel: "確認刪除", tone: "dialog-danger", body: `<p class="modal-intro">${escapeHtml(actionButton.dataset.date)} 的睡眠紀錄將從本機示範資料移除。這個動作無法復原。</p>`, onSubmit: async () => { await repository.deleteSleepLog(actionButton.dataset.date); closeModal(); await refresh(); showToast("睡眠紀錄已刪除。"); } });
+        openModal({ title: "刪除這筆紀錄？", submitLabel: "確認刪除", tone: "dialog-danger", body: `<p class="modal-intro">${escapeHtml(actionButton.dataset.date)} 的睡眠紀錄將從這個瀏覽器移除。這個動作無法復原。</p>`, onSubmit: async () => { await repository.deleteSleepLog(actionButton.dataset.date); closeModal(); await refresh(); showToast("睡眠紀錄已刪除。"); } });
         break;
       case "stats-range":
         ui.statsDays = Number(actionButton.dataset.days);
@@ -321,8 +305,8 @@ document.addEventListener("click", async (event) => {
         showToast(tag.isActive ? "標籤已停用。" : "標籤已啟用。");
         break;
       }
-      case "reset-demo":
-        openModal({ title: "重設本機資料？", submitLabel: "清除並重設", tone: "dialog-danger", body: `<p class="modal-intro">目前瀏覽器中的睡眠紀錄、方案與設定都會清除。Google 帳號仍保持登入。</p>`, onSubmit: async () => { const isGoogleAccount = state.profile.authProvider === "google"; state = await repository.resetDemo(); closeModal(); route = isGoogleAccount ? "home" : "login"; window.location.hash = `#${route}`; render(); showToast("本機資料已重設。"); } });
+      case "reset-account-data":
+        openModal({ title: "重設本機資料？", submitLabel: "清除並重設", tone: "dialog-danger", body: `<p class="modal-intro">目前瀏覽器中的睡眠紀錄、方案與設定都會清除。Google 帳號仍保持登入。</p>`, onSubmit: async () => { state = await repository.resetAccountData(); closeModal(); route = "home"; window.location.hash = "#home"; render(); showToast("本機資料已重設。"); } });
         break;
       case "close-modal":
         closeModal();
@@ -374,6 +358,7 @@ window.addEventListener("hashchange", () => {
 });
 
 if (state.profile.authProvider === "google") state.profile.signedIn = false;
+else if (state.profile.signedIn) state = await repository.signOut();
 render();
 observeGoogleAuth(async (user) => {
   try {

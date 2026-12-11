@@ -4,10 +4,10 @@ import { createInitialState } from "../src/data/mock-repository.js";
 import { sleepDateForBedtime } from "../src/domain/sleep.js";
 import { renderHomePage, renderLoginPage, renderPage, renderShell } from "../src/ui/pages.js";
 
-test("renders login and all required application routes without external services", () => {
+test("renders Google login and all required application routes", () => {
   const login = renderLoginPage();
-  assert.match(login, /進入示範帳號/);
-  assert.match(login, /尚未連接 Firebase/);
+  assert.match(login, /使用 Google 帳號登入/);
+  assert.doesNotMatch(login, /示範帳號/);
   const state = createInitialState();
   state.profile.signedIn = true;
   for (const route of ["home", "records", "stats", "plans", "settings"]) {

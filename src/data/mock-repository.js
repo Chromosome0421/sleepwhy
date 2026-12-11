@@ -3,7 +3,7 @@ import { addDays, DEFAULT_TAGS, dateKeyInTimeZone, dateTimeInTimeZone, sleepDate
 export const STORAGE_KEY = "a-what-demo-state-v1";
 
 const DEFAULT_PROFILE = {
-  displayName: "示範使用者",
+  displayName: "Google 使用者",
   targetBedTime: "23:30",
   lateThresholdMinutes: 60,
   timezone: "Asia/Taipei",
@@ -40,15 +40,6 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       await wait();
       let state = read();
       if (!state.logs || !state.tags) state = createInitialState(options.now ?? new Date());
-      write(state);
-      return structuredClone(state);
-    },
-    async signInDemo() {
-      await wait();
-      activeStorageKey = STORAGE_KEY;
-      const state = read();
-      state.profile.signedIn = true;
-      state.profile.displayName ||= DEFAULT_PROFILE.displayName;
       write(state);
       return structuredClone(state);
     },
@@ -257,14 +248,14 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       write(state);
       return structuredClone(experiment);
     },
-    async resetDemo() {
+    async resetAccountData() {
       await wait();
       const profile = read().profile;
       safeStorage.removeItem(activeStorageKey);
       if (profile.authProvider === "google") {
         const state = createEmptyAccountState(options.now ?? new Date());
         state.profile = { ...state.profile, signedIn: true, authProvider: "google", firebaseUid: profile.firebaseUid, email: profile.email, photoURL: profile.photoURL, displayName: profile.displayName };
-        return write(state);
+        return structuredClone(write(state));
       }
       return this.getState();
     },

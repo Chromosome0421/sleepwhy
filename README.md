@@ -1,4 +1,4 @@
-# 熬啥｜前端示範
+# 熬啥｜睡眠紀錄與熬夜分析
 
 依《熬啥：需求檢核與最終系統規格書》實作的原生 HTML、CSS、JavaScript 響應式前端。Google 登入使用 Firebase Authentication；睡眠資料與設定仍保存在使用者目前的瀏覽器，尚未同步至 Firestore。
 
@@ -10,7 +10,7 @@
 npm run serve
 ```
 
-開啟 `http://127.0.0.1:4173`，可使用 Google 帳號登入，或按「進入示範帳號」體驗預載資料。Google 使用者的本機資料依 Firebase UID 分開保存在 `localStorage`；設定頁可重設目前帳號的本機資料。
+開啟 `http://127.0.0.1:4173`，使用 Google 帳號登入。各帳號的本機資料依 Firebase UID 分開保存在 `localStorage`；設定頁可重設目前帳號的本機資料。
 
 ## Firebase Authentication
 
@@ -31,7 +31,7 @@ npm test
 ## 程式分層
 
 - `src/domain/sleep.js`：日期、晚睡、統計及實驗計算。
-- `src/data/mock-repository.js`：示範資料及本機持久化；未來可替換為 Firebase repository。
+- `src/data/mock-repository.js`：本機持久化；未來可替換為 Firebase repository。
 - `src/services/analytics.js`、`src/services/advice.js`：統計與模擬建議服務。
 - `src/ui/`：頁面、元件與互動流程。
 - `styles.css`：深色預設主題及響應式版面。
@@ -40,6 +40,6 @@ npm test
 
 ## GitHub Pages
 
-公開示範網站：<https://chromosome0421.github.io/sleepwhy/>
+公開網站：<https://chromosome0421.github.io/sleepwhy/>
 
 本機需求文件、PDF 擷取內容及設計輸出不納入公開網站儲存庫。
