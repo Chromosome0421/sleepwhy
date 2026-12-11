@@ -1,0 +1,15 @@
+{
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "熬啥",
+        "supportEmail": "cookie960421@gmail.com",
+        "authorizedRedirectUris": [
+          "https://sleepwhy.firebaseapp.com/__/auth/handler",
+          "https://chromosome0421.github.io",
+          "http://localhost"
+        ]
+      }
+    }
+  }
+}

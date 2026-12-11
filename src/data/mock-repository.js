@@ -13,6 +13,7 @@ const DEFAULT_PROFILE = {
 
 export function createMockRepository(storage = getBrowserStorage(), options = {}) {
   let memoryValue = null;
+  let activeStorageKey = STORAGE_KEY;
   const safeStorage = storage ?? {
     getItem: () => memoryValue,
     setItem: (_key, value) => { memoryValue = value; },
@@ -22,14 +23,14 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
 
   const read = () => {
     try {
-      const raw = safeStorage.getItem(STORAGE_KEY);
+      const raw = safeStorage.getItem(activeStorageKey);
       return raw ? JSON.parse(raw) : createInitialState(options.now ?? new Date());
     } catch {
       return createInitialState(options.now ?? new Date());
     }
   };
   const write = (state) => {
-    safeStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    safeStorage.setItem(activeStorageKey, JSON.stringify(state));
     return state;
   };
   const wait = () => new Promise((resolve) => setTimeout(resolve, delay));
@@ -44,9 +45,30 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
     },
     async signInDemo() {
       await wait();
+      activeStorageKey = STORAGE_KEY;
       const state = read();
       state.profile.signedIn = true;
       state.profile.displayName ||= DEFAULT_PROFILE.displayName;
+      write(state);
+      return structuredClone(state);
+    },
+    async signInGoogle(user) {
+      await wait();
+      activeStorageKey = `${STORAGE_KEY}:google:${user.uid}`;
+      let state;
+      try {
+        const raw = safeStorage.getItem(activeStorageKey);
+        state = raw ? JSON.parse(raw) : createEmptyAccountState(options.now ?? new Date());
+      } catch {
+        state = createEmptyAccountState(options.now ?? new Date());
+      }
+      if (!state.logs || !state.tags) state = createEmptyAccountState(options.now ?? new Date());
+      state.profile.signedIn = true;
+      state.profile.authProvider = "google";
+      state.profile.firebaseUid = user.uid;
+      state.profile.email = user.email ?? "";
+      state.profile.photoURL = user.photoURL ?? "";
+      state.profile.displayName = user.displayName || user.email || "Google 使用者";
       write(state);
       return structuredClone(state);
     },
@@ -54,7 +76,12 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       await wait();
       const state = read();
       state.profile.signedIn = false;
+      delete state.profile.authProvider;
+      delete state.profile.firebaseUid;
+      delete state.profile.email;
+      delete state.profile.photoURL;
       write(state);
+      activeStorageKey = STORAGE_KEY;
       return structuredClone(state);
     },
     async updateProfile(patch) {
@@ -232,7 +259,13 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
     },
     async resetDemo() {
       await wait();
-      safeStorage.removeItem(STORAGE_KEY);
+      const profile = read().profile;
+      safeStorage.removeItem(activeStorageKey);
+      if (profile.authProvider === "google") {
+        const state = createEmptyAccountState(options.now ?? new Date());
+        state.profile = { ...state.profile, signedIn: true, authProvider: "google", firebaseUid: profile.firebaseUid, email: profile.email, photoURL: profile.photoURL, displayName: profile.displayName };
+        return write(state);
+      }
       return this.getState();
     },
   };
@@ -276,6 +309,14 @@ export function createInitialState(now = new Date()) {
     experiments: [],
     schemaVersion: 1,
   };
+}
+
+function createEmptyAccountState(now = new Date()) {
+  const state = createInitialState(now);
+  state.logs = [];
+  state.plans = [];
+  state.experiments = [];
+  return state;
 }
 
 function getBrowserStorage() {

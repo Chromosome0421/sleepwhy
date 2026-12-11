@@ -1,5 +1,6 @@
 import { dateKeyInTimeZone, dateTimeInTimeZone, durationMinutes, formatClock, formatDate, formatDuration, isLate, lateMinutes, localInputValue, sleepDateForBedtime, sleepRange, weekStats, experimentMetrics } from "../domain/sleep.js";
 import { createMockRepository } from "../data/mock-repository.js";
+import { firebaseAuthErrorMessage, observeGoogleAuth, signInWithGoogle, signOutGoogle } from "../services/firebase-auth.js";
 import { generateMockAdvice, getRuleSuggestionForTag } from "../services/advice.js";
 import { renderLoginPage, renderPage, renderShell } from "./pages.js";
 import { escapeHtml, icon } from "./components.js";
@@ -171,13 +172,30 @@ document.addEventListener("click", async (event) => {
         render();
         showToast("已進入示範帳號。資料會保存在這個瀏覽器。");
         break;
-      case "sign-out":
-        state = await repository.signOut();
-        route = "login";
-        window.location.hash = "#login";
+      case "google-login": {
+        actionButton.disabled = true;
+        const result = await signInWithGoogle();
+        state = await repository.signInGoogle(result.user);
+        route = "home";
+        window.location.hash = "#home";
         render();
-        showToast("已登出示範帳號。");
+        showToast(`歡迎回來，${state.profile.displayName}。`);
         break;
+      }
+      case "sign-out": {
+        const wasGoogleAccount = state.profile.authProvider === "google";
+        if (wasGoogleAccount) {
+          await signOutGoogle();
+          showToast("已登出 Google 帳號。");
+        } else {
+          state = await repository.signOut();
+          route = "login";
+          window.location.hash = "#login";
+          render();
+          showToast("已登出示範帳號。");
+        }
+        break;
+      }
       case "account-menu":
         navigate("settings");
         break;
@@ -304,7 +322,7 @@ document.addEventListener("click", async (event) => {
         break;
       }
       case "reset-demo":
-        openModal({ title: "重設示範資料？", submitLabel: "重新建立示範資料", tone: "dialog-danger", body: `<p class="modal-intro">目前瀏覽器中的示範紀錄、方案與設定都會清除，並重新建立一組示範資料。</p>`, onSubmit: async () => { state = await repository.resetDemo(); closeModal(); route = "login"; window.location.hash = "#login"; render(); showToast("示範資料已重設。"); } });
+        openModal({ title: "重設本機資料？", submitLabel: "清除並重設", tone: "dialog-danger", body: `<p class="modal-intro">目前瀏覽器中的睡眠紀錄、方案與設定都會清除。Google 帳號仍保持登入。</p>`, onSubmit: async () => { const isGoogleAccount = state.profile.authProvider === "google"; state = await repository.resetDemo(); closeModal(); route = isGoogleAccount ? "home" : "login"; window.location.hash = `#${route}`; render(); showToast("本機資料已重設。"); } });
         break;
       case "close-modal":
         closeModal();
@@ -313,7 +331,9 @@ document.addEventListener("click", async (event) => {
         break;
     }
   } catch (error) {
-    showToast(error.message || "操作未完成，請再試一次。", "error");
+    const googleButton = appRoot.querySelector('[data-action="google-login"]');
+    if (googleButton) googleButton.disabled = false;
+    showToast(error?.code?.startsWith("auth/") ? firebaseAuthErrorMessage(error) : (error.message || "操作未完成，請再試一次。"), "error");
   }
 });
 
@@ -353,4 +373,19 @@ window.addEventListener("hashchange", () => {
   render();
 });
 
+if (state.profile.authProvider === "google") state.profile.signedIn = false;
 render();
+observeGoogleAuth(async (user) => {
+  try {
+    if (user) {
+      state = await repository.signInGoogle(user);
+      if (route === "login") route = "home";
+    } else if (state.profile.authProvider === "google") {
+      state = await repository.signOut();
+      route = "login";
+    }
+    render();
+  } catch (error) {
+    showToast(error.message || "無法讀取登入狀態，請重新整理頁面。", "error");
+  }
+});
