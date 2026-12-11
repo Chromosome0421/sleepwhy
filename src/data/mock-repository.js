@@ -190,8 +190,11 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
       const prior = state.logs.find((log) => log.sleepDate === previousDate);
       const selectedTags = state.tags.filter((tag) => tag.isActive && input.reasonTagIds.includes(tag.id));
       const inactiveSelected = (prior?.reasonTagIds ?? []).filter((id) => input.reasonTagIds.includes(id) && !state.tags.some((tag) => tag.id === id && tag.isActive));
-      const sameReasonSelection = prior && sameValues(prior.reasonTagIds ?? [], [...selectedTags.map((tag) => tag.id), ...inactiveSelected]);
-      const retainedNames = inactiveSelected.map((id) => {
+      const deletedPrior = (prior?.reasonTagIds ?? []).filter((id) => !state.tags.some((tag) => tag.id === id) && !input.reasonTagIds.includes(id));
+      const retainedTagIds = [...new Set([...inactiveSelected, ...deletedPrior])];
+      const nextReasonTagIds = [...selectedTags.map((tag) => tag.id), ...retainedTagIds];
+      const sameReasonSelection = prior && sameValues(prior.reasonTagIds ?? [], nextReasonTagIds);
+      const retainedNames = retainedTagIds.map((id) => {
         const oldIndex = prior.reasonTagIds.indexOf(id);
         return prior.reasonNamesSnapshot?.[oldIndex] ?? state.tags.find((tag) => tag.id === id)?.name;
       }).filter(Boolean);
@@ -202,7 +205,7 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
         bedAt,
         wakeAt,
         mood: wakeAt ? input.mood : null,
-        reasonTagIds: wakeAt ? [...selectedTags.map((tag) => tag.id), ...inactiveSelected] : [],
+        reasonTagIds: wakeAt ? nextReasonTagIds : [],
         reasonNamesSnapshot: wakeAt ? (sameReasonSelection ? prior.reasonNamesSnapshot : [...selectedTags.map((tag) => tag.name), ...retainedNames]) : [],
         targetBedTimeSnapshot: input.targetBedTimeSnapshot ?? prior?.targetBedTimeSnapshot ?? state.profile.targetBedTime,
         lateThresholdMinutesSnapshot: Number(input.lateThresholdMinutesSnapshot ?? prior?.lateThresholdMinutesSnapshot ?? state.profile.lateThresholdMinutes),
@@ -226,7 +229,12 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
     async savePlan(plan) {
       await wait();
       const state = read();
-      const item = { ...plan, id: plan.id ?? makeId("plan"), updatedAt: new Date().toISOString(), createdAt: plan.createdAt ?? new Date().toISOString() };
+      const prior = state.plans.find((candidate) => candidate.id === plan.id);
+      const reasonTagIds = plan.reasonTagIds ?? [];
+      const reasonNamesSnapshot = reasonTagIds.map((id, index) => (
+        state.tags.find((tag) => tag.id === id)?.name ?? plan.reasonNamesSnapshot?.[index] ?? prior?.reasonNamesSnapshot?.[index]
+      )).filter(Boolean);
+      const item = { ...plan, reasonNamesSnapshot, id: plan.id ?? makeId("plan"), updatedAt: new Date().toISOString(), createdAt: plan.createdAt ?? new Date().toISOString() };
       const index = state.plans.findIndex((candidate) => candidate.id === item.id);
       if (index >= 0) state.plans[index] = item;
       else state.plans.unshift(item);
@@ -262,6 +270,24 @@ export function createMockRepository(storage = getBrowserStorage(), options = {}
         tag.name = name;
       }
       if (patch.isActive !== undefined) tag.isActive = Boolean(patch.isActive);
+      await write(state);
+      return structuredClone(state);
+    },
+    async deleteTag(id) {
+      await wait();
+      const state = read();
+      const tag = state.tags.find((item) => item.id === id);
+      if (!tag) throw new Error("找不到標籤。");
+      state.deletedTagIds ??= [];
+      if (!state.deletedTagIds.includes(id)) state.deletedTagIds.push(id);
+      for (const plan of state.plans) {
+        const tagIds = plan.reasonTagIds ?? [];
+        if (!tagIds.includes(id)) continue;
+        plan.reasonNamesSnapshot = tagIds.map((tagId, index) => (
+          state.tags.find((item) => item.id === tagId)?.name ?? plan.reasonNamesSnapshot?.[index]
+        )).filter(Boolean);
+      }
+      state.tags = state.tags.filter((item) => item.id !== id);
       await write(state);
       return structuredClone(state);
     },
@@ -378,12 +404,15 @@ function mergeAccountStates(cloudState, localState) {
     }
     return [...records.values()];
   };
+  const deletedTagIds = [...new Set([...(cloudState.deletedTagIds ?? []), ...(localState.deletedTagIds ?? [])])];
+  const deletedTagIdSet = new Set(deletedTagIds);
   return {
     ...cloudState,
     ...localState,
     profile: { ...cloudState.profile, ...localState.profile },
     logs: mergeRecords(cloudState.logs, localState.logs, (item) => item.sleepDate).sort((a, b) => a.sleepDate.localeCompare(b.sleepDate)),
-    tags: mergeRecords(cloudState.tags, localState.tags),
+    deletedTagIds,
+    tags: mergeRecords(cloudState.tags, localState.tags).filter((tag) => !deletedTagIdSet.has(tag.id)),
     plans: mergeRecords(cloudState.plans, localState.plans),
     experiments: mergeRecords(cloudState.experiments, localState.experiments),
   };

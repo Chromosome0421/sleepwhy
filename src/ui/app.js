@@ -103,12 +103,18 @@ function openLogEditor(log = null) {
   const [bedDate, bedTime] = bedValue.split("T");
   const [wakeDate, wakeTime] = wakeValue ? wakeValue.split("T") : ["", ""];
   const selected = new Set(log?.reasonTagIds ?? []);
-  const tags = state.tags.filter((tag) => tag.isActive || selected.has(tag.id));
+  const deletedTags = [...selected]
+    .filter((id) => !state.tags.some((tag) => tag.id === id))
+    .map((id) => {
+      const index = log.reasonTagIds.indexOf(id);
+      return { id, name: log.reasonNamesSnapshot?.[index] ?? "已刪除原因", isActive: false, isDeleted: true };
+    });
+  const tags = [...state.tags.filter((tag) => tag.isActive || selected.has(tag.id)), ...deletedTags];
   const title = log ? "編輯睡眠紀錄" : "補登睡眠紀錄";
   openModal({
     title,
     submitLabel: log ? "儲存修改" : "新增紀錄",
-  body: `<p class="modal-intro">記錄上床與起床時間，系統會自動處理跨午夜與歸屬日期。</p><div class="form-grid"><label class="field-label">上床日期<input name="bedDate" type="date" value="${escapeHtml(bedDate)}" required /></label><label class="field-label">上床時間<input name="bedTime" type="time" value="${escapeHtml(bedTime)}" required /></label><label class="field-label">起床日期<span>尚未起床可留空</span><input name="wakeDate" type="date" value="${escapeHtml(wakeDate)}" /></label><label class="field-label">起床時間<input name="wakeTime" type="time" value="${escapeHtml(wakeTime)}" /></label></div><fieldset class="choice-fieldset"><legend>起床精神狀況</legend><div class="inline-mood-choices">${[["good", "好"], ["normal", "普通"], ["poor", "差"]].map(([value, label]) => `<label><input type="radio" name="mood" value="${value}" ${log?.mood === value ? "checked" : ""} /><span>${label}</span></label>`).join("")}</div></fieldset><fieldset class="choice-fieldset"><legend>晚睡原因 <small>可複選</small></legend><div class="tag-choices">${tags.map((tag) => `<label class="choice-chip"><input type="checkbox" name="reasonTagIds" value="${escapeHtml(tag.id)}" ${selected.has(tag.id) ? "checked" : ""} /><span>${escapeHtml(tag.name)}${tag.isActive ? "" : " · 已停用"}</span></label>`).join("")}</div></fieldset><input type="hidden" name="targetBedTimeSnapshot" value="${escapeHtml(log?.targetBedTimeSnapshot ?? profile.targetBedTime)}" /><input type="hidden" name="lateThresholdMinutesSnapshot" value="${Number(log?.lateThresholdMinutesSnapshot ?? profile.lateThresholdMinutes)}" /><input type="hidden" name="isBackfilled" value="${log ? String(Boolean(log.isBackfilled)) : "true"}" />`,
+  body: `<p class="modal-intro">記錄上床與起床時間，系統會自動處理跨午夜與歸屬日期。</p><div class="form-grid"><label class="field-label">上床日期<input name="bedDate" type="date" value="${escapeHtml(bedDate)}" required /></label><label class="field-label">上床時間<input name="bedTime" type="time" value="${escapeHtml(bedTime)}" required /></label><label class="field-label">起床日期<span>尚未起床可留空</span><input name="wakeDate" type="date" value="${escapeHtml(wakeDate)}" /></label><label class="field-label">起床時間<input name="wakeTime" type="time" value="${escapeHtml(wakeTime)}" /></label></div><fieldset class="choice-fieldset"><legend>起床精神狀況</legend><div class="inline-mood-choices">${[["good", "好"], ["normal", "普通"], ["poor", "差"]].map(([value, label]) => `<label><input type="radio" name="mood" value="${value}" ${log?.mood === value ? "checked" : ""} /><span>${label}</span></label>`).join("")}</div></fieldset><fieldset class="choice-fieldset"><legend>晚睡原因 <small>可複選</small></legend><div class="tag-choices">${tags.map((tag) => `<label class="choice-chip"><input type="checkbox" name="reasonTagIds" value="${escapeHtml(tag.id)}" ${selected.has(tag.id) ? "checked" : ""} ${tag.isDeleted ? "disabled" : ""} /><span>${escapeHtml(tag.name)}${tag.isDeleted ? " · 已刪除，保留於紀錄" : tag.isActive ? "" : " · 已停用"}</span></label>`).join("")}</div></fieldset><input type="hidden" name="targetBedTimeSnapshot" value="${escapeHtml(log?.targetBedTimeSnapshot ?? profile.targetBedTime)}" /><input type="hidden" name="lateThresholdMinutesSnapshot" value="${Number(log?.lateThresholdMinutesSnapshot ?? profile.lateThresholdMinutes)}" /><input type="hidden" name="isBackfilled" value="${log ? String(Boolean(log.isBackfilled)) : "true"}" />`,
     onSubmit: async (formData) => {
       const wakeDateValue = formData.get("wakeDate");
       const wakeTimeValue = formData.get("wakeTime");
@@ -309,11 +315,20 @@ document.addEventListener("click", async (event) => {
         openModal({ title: "編輯原因標籤", submitLabel: "儲存名稱", body: `<label class="field-label">標籤名稱<input name="name" maxlength="24" value="${escapeHtml(tag?.name ?? "")}" required /></label>`, onSubmit: async (formData) => { await repository.updateTag(tag.id, { name: formData.get("name") }); closeModal(); await refresh(); showToast("標籤已更新；舊紀錄保留原名稱。"); } });
         break;
       }
-      case "toggle-tag": {
+      case "delete-tag": {
         const tag = state.tags.find((item) => item.id === actionButton.dataset.id);
-        await repository.updateTag(tag.id, { isActive: !tag.isActive });
-        await refresh();
-        showToast(tag.isActive ? "標籤已停用。" : "標籤已啟用。");
+        openModal({
+          title: "刪除晚睡原因？",
+          submitLabel: "刪除標籤",
+          tone: "dialog-danger",
+          body: `<p class="modal-intro">「${escapeHtml(tag.name)}」將從設定和新紀錄選項中移除。既有睡眠紀錄與已儲存方案會保留當時的原因名稱。</p>`,
+          onSubmit: async () => {
+            await repository.deleteTag(tag.id);
+            closeModal();
+            await refresh();
+            showToast("標籤已刪除；既有紀錄保留原因名稱。");
+          },
+        });
         break;
       }
       case "reset-account-data":
